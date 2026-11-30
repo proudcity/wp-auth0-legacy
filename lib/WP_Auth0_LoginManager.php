@@ -244,7 +244,7 @@ class WP_Auth0_LoginManager {
         $response = WP_Auth0_Api_Client::get_user_info( $domain, $data->access_token );
       } else {
         try {
-          // grab the user ID from the id_token to call get_user
+          // verify the id_token signature and read its claims
           $decodedToken = JWT::decode( $data->id_token, $this->a0_options->get_client_secret_as_key(), array(  $this->a0_options->get_client_signing_algorithm() ) );
         } catch (Exception $e) {
           WP_Auth0_ErrorManager::insert_auth0_error('redirect_login/decode', $e->getMessage());
@@ -260,12 +260,19 @@ class WP_Auth0_LoginManager {
           // The ID token signature is already verified, so its claims are the profile; no Management API call needed.
           $userinfo = $this->userinfo_from_id_token( $decodedToken );
         } else {
-          error_log( 'wp-auth0 redirect_login: id_token has no email claim, falling back to Management API' );
-          $response = WP_Auth0_Api_Client::get_user( $domain, $data->id_token, $decodedToken->sub );
+          // Only a login started on an old page/scope yields such a token; a retry gets a fresh one with the right scope.
+          $claim_names = str_replace( array( "\r", "\n" ), ' ', implode( ',', array_keys( get_object_vars( $decodedToken ) ) ) );
+
+          WP_Auth0_ErrorManager::insert_auth0_error( 'init_auth0_userinfo', new WP_Error( 'no_email_claim', 'ID token has no email/email_verified claim; claims present: ' . $claim_names ) );
+
+          error_log( 'wp-auth0 redirect_login: id_token has no email claim; claims present: ' . $claim_names );
+
+          throw new WP_Auth0_LoginFlowValidationException( __( 'We could not load your account details from Auth0. Please wait a minute and try logging in again.', 'wp-auth0' ) );
         }
       }
 
       if ( null === $userinfo ) {
+        // Only the no-id_token /userinfo branch reaches here.
         if ( $response instanceof WP_Error ) {
           WP_Auth0_ErrorManager::insert_auth0_error( 'init_auth0_userinfo', $response );
 

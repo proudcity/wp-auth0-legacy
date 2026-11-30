@@ -143,10 +143,10 @@ class RedirectLoginProfileTest extends TestCase
     }
 
     #[PHPUnit\Framework\Attributes\DataProvider( "failureStatuses" )]
-    public function test_management_api_non_200_returns_friendly_400_and_logs( int $status ): void
+    public function test_userinfo_non_200_returns_friendly_400_and_logs( int $status ): void
     {
         $body = json_encode( array( 'statusCode' => $status, 'error' => 'Too Many Requests', 'message' => 'The current_user scope limit has been reached' ) );
-        $this->stubHttp( true, $this->response( $status, $body, array( 'x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1700000000' ) ) );
+        $this->stubHttp( false, $this->response( $status, $body, array( 'x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1700000000' ) ) );
         $this->makeManagerForDie = $this->makeManager( 0 );
 
         $this->assertFriendlyFailure( $this->runAndCaptureDie(), (string) $status );
@@ -170,17 +170,17 @@ class RedirectLoginProfileTest extends TestCase
     }
 
     #[PHPUnit\Framework\Attributes\DataProvider( "malformedBodies" )]
-    public function test_200_with_malformed_profile_returns_friendly_400_and_logs( string $body ): void
+    public function test_userinfo_200_with_malformed_profile_returns_friendly_400_and_logs( string $body ): void
     {
-        $this->stubHttp( true, $this->response( 200, $body ) );
+        $this->stubHttp( false, $this->response( 200, $body ) );
         $this->makeManagerForDie = $this->makeManager( 0 );
 
         $this->assertFriendlyFailure( $this->runAndCaptureDie(), '200' );
     }
 
-    public function test_200_without_sub_logs_profile_keys_not_values(): void
+    public function test_userinfo_200_without_sub_logs_profile_keys_not_values(): void
     {
-        $this->stubHttp( true, $this->response( 200, '{"email":"person@example.gov","name":"Pat Person"}' ) );
+        $this->stubHttp( false, $this->response( 200, '{"email":"person@example.gov","name":"Pat Person"}' ) );
         $this->makeManagerForDie = $this->makeManager( 0 );
 
         list( , , $logged ) = $this->runAndCaptureDie();
@@ -195,7 +195,7 @@ class RedirectLoginProfileTest extends TestCase
     {
         $logFile = tempnam( sys_get_temp_dir(), 'a0log' );
         ini_set( 'error_log', $logFile );
-        $this->stubHttp( true, $this->response( 429, "x\nwp-auth0 forged line\r\ny", array( 'x-ratelimit-remaining' => array( '0', '1' ) ) ) );
+        $this->stubHttp( false, $this->response( 429, "x\nwp-auth0 forged line\r\ny", array( 'x-ratelimit-remaining' => array( '0', '1' ) ) ) );
         $this->makeManagerForDie = $this->makeManager( 0 );
 
         list( , , $logged ) = $this->runAndCaptureDie();
@@ -205,8 +205,8 @@ class RedirectLoginProfileTest extends TestCase
         ini_set( 'error_log', '/dev/null' );
 
         $this->assertStringNotContainsString( "\n", $logged[1][0]['message'] );
-        // One fallback line plus one failure line; the body must not add more.
-        $this->assertSame( 2, substr_count( trim( $contents ), "\n" ) + 1, 'Body must not add extra log lines.' );
+        // One failure line; the body must not add more.
+        $this->assertSame( 1, substr_count( trim( $contents ), "\n" ) + 1, 'Body must not add extra log lines.' );
         $this->assertStringContainsString( 'x-ratelimit-remaining=0,1', $contents );
     }
 
@@ -214,7 +214,7 @@ class RedirectLoginProfileTest extends TestCase
     {
         $logFile = tempnam( sys_get_temp_dir(), 'a0log' );
         ini_set( 'error_log', $logFile );
-        $this->stubHttp( true, $this->response( 429, '{"error":"x"}', array( 'x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1700000000' ) ) );
+        $this->stubHttp( false, $this->response( 429, '{"error":"x"}', array( 'x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1700000000' ) ) );
         $this->makeManagerForDie = $this->makeManager( 0 );
 
         $this->runAndCaptureDie();
@@ -230,10 +230,10 @@ class RedirectLoginProfileTest extends TestCase
         $this->assertStringNotContainsString( 'eyJ', $contents );
     }
 
-    public function test_200_with_valid_profile_reaches_login_user(): void
+    public function test_userinfo_200_with_user_id_reaches_login_user(): void
     {
         $profile = array( 'user_id' => self::ID_TOKEN_SUB, 'email' => 'editor@example.test', 'email_verified' => true );
-        $this->stubHttp( true, $this->response( 200, json_encode( $profile ) ) );
+        $this->stubHttp( false, $this->response( 200, json_encode( $profile ) ) );
         $manager = $this->makeManager( 1 );
 
         try {
@@ -314,7 +314,7 @@ class RedirectLoginProfileTest extends TestCase
         foreach ( array( 'aud', 'iss', 'exp', 'iat', 'nbf', 'nonce', 'at_hash', 'azp', 'sid', 'auth_time' ) as $claim ) {
             $this->assertObjectNotHasProperty( $claim, $userinfo );
         }
-        $this->assertStringNotContainsString( 'falling back', $contents );
+        $this->assertStringNotContainsString( 'no email claim', $contents );
     }
 
     public static function emailVerifiedValues(): array
@@ -340,36 +340,37 @@ class RedirectLoginProfileTest extends TestCase
         $this->assertSame( $expected, $userinfo->email_verified );
     }
 
-    public function test_id_token_without_email_falls_back_to_management_api_and_logs(): void
+    public static function missingEmailClaims(): array
     {
-        $this->stubHttp( true, $this->response( 200, json_encode( array( 'user_id' => self::ID_TOKEN_SUB, 'email' => 'editor@example.test', 'email_verified' => true ) ) ), array( 'name' => 'Pat' ) );
-        $manager = $this->makeManager( 1 );
-
-        $contents = $this->withLog( function () use ( $manager, &$userinfo ) {
-            $userinfo = $this->runExpectingLoginUser( $manager );
-        } );
-
-        $this->assertSame( 'editor@example.test', $userinfo->email );
-        $this->assertStringContainsString( 'wp-auth0 redirect_login: id_token has no email claim, falling back to Management API', $contents );
-        $this->assertStringNotContainsString( 'editor@example.test', $contents );
-        $this->assertStringNotContainsString( 'eyJ', $contents );
+        return array(
+            'no email' => array( array( 'name' => 'Pat' ), 'sub,aud,name' ),
+            'email without email_verified' => array( array( 'email' => 'editor@example.test' ), 'sub,aud,email' ),
+            'empty email' => array( array( 'email' => '', 'email_verified' => true ), 'sub,aud,email,email_verified' ),
+        );
     }
 
-    public function test_id_token_with_email_but_no_email_verified_falls_back(): void
+    #[PHPUnit\Framework\Attributes\DataProvider( "missingEmailClaims" )]
+    public function test_id_token_without_email_claims_fails_without_management_api( array $claims, string $expectedNames ): void
     {
-        $this->stubHttp( true, $this->response( 200, json_encode( array( 'user_id' => self::ID_TOKEN_SUB, 'email' => 'editor@example.test' ) ) ), array( 'email' => 'editor@example.test' ) );
-
-        $this->withLog( function () {
-            $this->runExpectingLoginUser( $this->makeManager( 1 ) );
-        } );
-    }
-
-    public function test_fallback_401_returns_friendly_400(): void
-    {
-        $this->stubHttp( true, $this->response( 401, '{"statusCode":401,"error":"Unauthorized","message":"Invalid token"}' ), array( 'name' => 'Pat' ) );
+        $idToken = $this->idToken( $claims );
+        Functions\expect( 'wp_remote_post' )->once()->andReturn( $this->response( 200, json_encode( array( 'access_token' => self::ACCESS_TOKEN, 'id_token' => $idToken ) ) ) );
+        Functions\expect( 'wp_remote_get' )->never();
         $this->makeManagerForDie = $this->makeManager( 0 );
 
-        $this->assertFriendlyFailure( $this->runAndCaptureDie(), '401' );
+        $result = null;
+        $contents = $this->withLog( function () use ( &$result ) {
+            $result = $this->runAndCaptureDie();
+        } );
+
+        $this->assertFriendlyFailure( $result, 'no_email_claim' );
+        $stored = $result[2][1][0]['message'];
+        $this->assertStringContainsString( 'claims present: ' . $expectedNames, $stored );
+        $this->assertStringContainsString( 'wp-auth0 redirect_login: id_token has no email claim', $contents );
+        $this->assertStringContainsString( 'claims present: ' . $expectedNames, $contents );
+        foreach ( array( 'editor@example.test', 'Pat', 'eyJ', $idToken, self::ACCESS_TOKEN, 'the-auth-code' ) as $value ) {
+            $this->assertStringNotContainsString( $value, $contents );
+            $this->assertStringNotContainsString( $value, $stored );
+        }
     }
 
     public function test_login_user_with_slim_profile_looks_up_user_by_sub_without_warnings(): void
