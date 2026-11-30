@@ -387,6 +387,27 @@ class RedirectLoginProfileTest extends TestCase
         $manager->login_user( $userinfo, 'id-token', 'access-token' );
     }
 
+    public function test_login_user_syncs_changed_email_from_id_token_profile(): void
+    {
+        $wp_user = (object) array( 'data' => (object) array( 'ID' => 42, 'user_email' => 'old@example.test', 'description' => 'Existing bio' ) );
+
+        $users_repo = Mockery::mock( 'WP_Auth0_UsersRepo' );
+        $users_repo->shouldReceive( 'find_auth0_user' )->once()->with( self::ID_TOKEN_SUB )->andReturn( $wp_user );
+        $a0_options = Mockery::mock( 'WP_Auth0_Options' );
+        $a0_options->shouldReceive( 'get' )->with( 'requires_verified_email' )->andReturn( 1 );
+        $manager = new WP_Auth0_LoginManager( $users_repo, $a0_options );
+
+        Functions\expect( 'wp_update_user' )->once()->with( array( 'ID' => 42, 'user_email' => 'new@example.test', 'description' => 'Existing bio' ) )->andReturnUsing( function () {
+            throw new LoginUserReached( null );
+        } );
+
+        // Same shape userinfo_from_id_token() produces: no identities, user_id mirrors sub.
+        $userinfo = (object) array( 'user_id' => self::ID_TOKEN_SUB, 'sub' => self::ID_TOKEN_SUB, 'email' => 'new@example.test', 'email_verified' => true );
+
+        $this->expectException( LoginUserReached::class );
+        $manager->login_user( $userinfo, 'id-token', 'access-token' );
+    }
+
     public function test_edit_profile_and_verify_email_page_tolerate_profile_without_identities(): void
     {
         $profile = (object) array( 'user_id' => self::ID_TOKEN_SUB, 'email' => 'editor@example.test' );
