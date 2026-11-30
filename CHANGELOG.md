@@ -1,5 +1,17 @@
 # Change Log
 
+## 2026.11.30.1117
+
+**Changed**
+- Removed the Management API fallback from `WP_Auth0_LoginManager::redirect_login()`. Since 2026.11.24.1421 the login profile is built from the ID token claims. A token without `email` and `email_verified` used to fall back to `/api/v2/users/{sub}` with the ID token as the bearer. Prod logged 0 fallback hits in 164 logins from 2026-11-24 to 2026-11-30, so the old dashboard's standalone SSO link is unused. Such a token now records an `init_auth0_userinfo` row with code `no_email_claim` and writes one `error_log` line. Both list the token's claim names only, never values, with newlines flattened. The user sees the friendly "We could not load your account details from Auth0. Please wait a minute and try logging in again." with a 400. The ID token is no longer sent to the Management API at login.
+- An Auth0 account with no email, or with an email that isn't marked verified, now always gets that 400. Before, it could log in through the Management API on a site with `requires_verified_email` off (jarrelltx and whitesulphurspringswv), but that call was already being rejected with 401s. All 164 logins in the check window had a verified email.
+- The no-`id_token` `/userinfo` branch keeps the 2026.11.12.1133 status and shape checks.
+
+**Tests**
+- The Phase 1 response-check tests now run on the `/userinfo` branch. The three fallback tests are replaced by one data-provider test for tokens with no email, with an email but no `email_verified`, or with an empty email. It checks: no `wp_remote_get`, a 400 with the friendly message, a `no_email_claim` row, and no values logged. 39 tests, 312 assertions.
+
+References: https://github.com/proudcity/wp-proudcity/issues/3004
+
 ## 2026.11.26.1132
 
 Deployed fleet-wide 2026-11-26 (prod release 2026.11.26.1218).
