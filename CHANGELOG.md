@@ -1,5 +1,13 @@
 # Change Log
 
+## 2026.11.30.1336
+
+**Fixed**
+- PHP 8.4: `WP_Auth0_Ip_Check::__construct()` declares `$a0_options` as `?WP_Auth0_Options`. The implicitly nullable form logged a deprecation each time the file loaded.
+- `WP_Auth0_InitialSetup` declares its `$signup` property, so it no longer logs "Creation of dynamic property" (deprecated since PHP 8.2).
+
+References: https://github.com/proudcity/wp-proudcity/issues/3039
+
 ## 2026.11.30.1117
 
 **Changed**

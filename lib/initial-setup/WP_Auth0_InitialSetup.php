@@ -11,6 +11,7 @@ class WP_Auth0_InitialSetup {
 	protected $adminuser_step;
 	protected $connections_step;
 	protected $end_step;
+	protected $signup;
 
 	public function __construct( WP_Auth0_Options $a0_options ) {
 		$this->a0_options = $a0_options;

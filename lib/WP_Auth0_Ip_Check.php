@@ -9,7 +9,7 @@ class WP_Auth0_Ip_Check {
 
 	protected $a0_options;
 
-	public function __construct( WP_Auth0_Options $a0_options = null ) {
+	public function __construct( ?WP_Auth0_Options $a0_options = null ) {
 		$this->a0_options = $a0_options;
 	}
 
